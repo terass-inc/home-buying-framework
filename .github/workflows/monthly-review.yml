@@ -7,7 +7,8 @@ name: monthly review
 #
 # 必要な設定:
 # - リポジトリの Secrets に CLAUDE_CODE_OAUTH_TOKEN（`claude setup-token` で発行。Claude のプランの枠で動く）
-#   なければ何もせず終わる。review-reminder の Issue だけで運用する
+#   なければ見直しはせず、警告（実行一覧の注意表示とジョブの要約）を出し、開いている review-reminder の Issue に
+#   コメントして終わる。トークンなしで review-reminder の Issue だけで運用する使い方も想定しているので、失敗にはしない
 # - Settings → Actions → General → 「Allow GitHub Actions to create and approve pull requests」を有効にする
 # GITHUB_TOKEN で作った Pull Request では他のワークフローが動かないため、CI と同じ検査をここで先に通す。
 on:
@@ -32,13 +33,31 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     steps:
-      - name: トークンがなければ終わる
+      - name: トークンがなければ警告を出して終わる
         id: key
         run: |
-          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo "CLAUDE_CODE_OAUTH_TOKEN が未設定のため、自動の見直しは行わない（review-reminder の Issue で運用する）"
-            echo "skip=1" >> "$GITHUB_OUTPUT"
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            exit 0
           fi
+          echo "skip=1" >> "$GITHUB_OUTPUT"
+          msg="CLAUDE_CODE_OAUTH_TOKEN が未設定のため monthly-review をスキップした"
+          # 成功表示のままだと誰も気づかないので、実行一覧に注意を出し、ジョブの要約にも書く
+          echo "::warning::${msg}"
+          {
+            echo "## monthly-review をスキップした"
+            echo ""
+            echo "${msg}。Pull Request は作られていない。"
+            echo "今月は \`market_rates\` を手作業で確認すること。設定手順は \`monthly-review.yml\` の冒頭コメントを参照。"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # 開いている review-reminder の Issue にも残す（checkout 不要）
+          num=$(gh issue list -R "$GITHUB_REPOSITORY" --label review-reminder --state open --json number --jq '.[0].number // empty') || num=""
+          if [ -z "$num" ]; then
+            echo "開いている review-reminder の Issue がないため、コメントはしない"
+            exit 0
+          fi
+          body="今月は自動の見直し（monthly-review）が動いていない（${msg}。実行: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}）。手作業で \`market_rates\` を確認すること。"
+          gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "$body" \
+            || echo "::warning::review-reminder の Issue #${num} へのコメントに失敗した"
 
       - uses: actions/checkout@v7
         if: steps.key.outputs.skip != '1'
