@@ -40,7 +40,7 @@ CHECK_ITEMS = [
     ("interest_rate.screening_rate_pct", "審査金利（銀行が返済比率を計算するときの仮の金利）の一般的な水準"),
     ("inflation.scenarios", "medium・high シナリオの金利（1.5%・2.5%）が実勢と比べて妥当か。固定金利の実勢を必ず併記"),
     ("tax_and_programs.mortgage_deduction", "住宅ローン控除の控除率・期間・借入限度額・所得要件に変更・改正の動きがないか"),
-    ("tax_and_programs.gift_tax_exemption", "住宅取得等資金の贈与税非課税（期限2026年12月31日）の延長が決まったか"),
+    ("tax_and_programs.gift_tax_exemption", "住宅取得等資金の贈与税非課税（令和9年度大綱で2029年12月31日まで延長・子育て世帯等の上乗せの方針）を盛り込んだ法律が成立したか、大綱から要件が変わっていないか"),
     ("tax_and_programs.subsidies", "国の住宅省エネ補助（みらいエコ住宅2026事業など）の受付状況・予算の消化率・次年度事業の発表"),
     ("rent.growth_pct_per_year", "家賃の動向（消費者物価指数の家賃、都市部の募集賃料）"),
     ("loan.default_term_years", "40年・50年ローンの普及状況（最長期間の前提が変わっていないか）"),
