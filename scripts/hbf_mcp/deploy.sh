@@ -9,7 +9,12 @@ REGION="${REGION:-asia-northeast1}"
 SERVICE="${SERVICE:-home-buying-framework-mcp}"
 SA="${SA:-home-buying-mcp@${PROJECT}.iam.gserviceaccount.com}"
 DEBUG_FORWARDING="${DEBUG_FORWARDING:-0}"   # 初回は 1 にして、Firebase 経由の転送の形を確かめる
-HOSTS="terass.house,terass-house-staging.web.app,terass-house.web.app"
+HOSTS="${HOSTS:-terass.house,terass-house-staging.web.app,terass-house.web.app}"
+# WAF（Cloud Armor）を入れた後は INGRESS=internal-and-cloud-load-balancing TRUST_FORWARDED_HOST=0 で動かす
+# （*.run.app と Firebase 経由の直接の入口を閉じ、LB を通ったものだけを受け付ける。README「WAF（Cloud Armor）」）
+INGRESS="${INGRESS:-all}"
+TRUST_FORWARDED_HOST="${TRUST_FORWARDED_HOST:-1}"
+PROXY_HOPS="${PROXY_HOPS:-2}"
 cd "$(dirname "$0")/../.."
 
 # API の有効化は情シスが実施済み
@@ -68,9 +73,9 @@ echo "ビルド完了: ${IMAGE}"
 
 # 2) デプロイ
 gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
-  --service-account "$SA" --allow-unauthenticated --ingress all \
+  --service-account "$SA" --allow-unauthenticated --ingress "$INGRESS" \
   --memory 512Mi --cpu 1 --min-instances 0 --max-instances 2 --concurrency 40 --timeout 30 \
-  --set-env-vars "^@^HBF_MCP_PATH=/mcp/home-buying@HBF_RATE_PER_MIN=60@HBF_TRUSTED_PROXY_HOPS=2@HBF_TRUST_FORWARDED_HOST=1@HBF_PROXY_RATE_PER_MIN=600@HBF_DEBUG_FORWARDING=${DEBUG_FORWARDING}@HBF_ALLOWED_HOSTS=${HOSTS}${GA4_ENV}"
+  --set-env-vars "^@^HBF_MCP_PATH=/mcp/home-buying@HBF_RATE_PER_MIN=60@HBF_TRUSTED_PROXY_HOPS=${PROXY_HOPS}@HBF_TRUST_FORWARDED_HOST=${TRUST_FORWARDED_HOST}@HBF_PROXY_RATE_PER_MIN=600@HBF_DEBUG_FORWARDING=${DEBUG_FORWARDING}@HBF_ALLOWED_HOSTS=${HOSTS}${GA4_ENV}"
 
 # 許可するのは terass.house 系のホストだけにし、Cloud Run の *.run.app への直接アクセスは受け付けない（421）。
 # すべての利用が Firebase Hosting 経由になるので、回数制限の接続元（X-Forwarded-For の末尾から2番目）を一意に決められる。

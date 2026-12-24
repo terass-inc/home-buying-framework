@@ -108,6 +108,30 @@ self_check(topic=rent_vs_buy, shows_numbers=true)
 - IP アドレス・User-Agent・相談の中身は送りません。`client_id` は毎回ランダムなので、GA4 では「ユーザー数」ではなく「イベント数」で見てください。
 - パラメータでの絞り込みには、GA4 の管理画面でカスタムディメンション（イベント スコープ）として `src`・`agent`・`doc`・`target`・`tool`・`client` を登録します。
 
+## WAF（Cloud Armor）を入れる手順（未実施）
+
+いまは terass.house（Firebase Hosting）が `/mcp/home-buying`・`/ai/home-buying`・`/go/home-buying` を Cloud Run に転送しています。守りはアプリ側の `http_guard.py`（回数制限・パスとメソッドの限定・ホストの検査）だけで、次の2つはアプリ側では塞げません。
+
+- Cloud Run の `*.run.app` に直接、`X-Forwarded-Host: terass.house` を付けて来られると、許可したホストとして通る（Firebase 経由と見分けられないため）
+- その場合 `X-Forwarded-For` の先頭側を書き換えられるので、利用者ごとの上限（1分60回）は効かず、基盤ごとの上限（1分600回）だけになる
+
+Firebase Hosting には Cloud Armor を付けられないので、terass.house の前に外部アプリケーション ロードバランサ（LB）を置き、3つのパスだけを Cloud Armor 経由で Cloud Run に、それ以外は今までどおり Firebase Hosting に流します。公開している URL は変わりません。
+
+| | 内容 |
+|---|---|
+| 止めるもの | スキャナ・プロトコル攻撃・パス探索・コマンド実行（最初から遮断）、SQLi・XSS（最初はプレビュー＝記録だけ）、公開パス以外、接続元 IP ごとの回数超過（1分300回で10分締め出し） |
+| 費用の目安 | LB の転送ルール 約18ドル/月 ＋ Cloud Armor Standard（ポリシー5ドル＋ルール1ドル×8）約13ドル/月 ＋ 100万リクエストあたり0.75ドル ＋ 通信量。合計で月30ドル台から |
+| 作業 | 1〜2 は `waf.sh`、3〜6 は手作業。terass.house 全体の DNS を切り替えるので、terass-house 側の担当と日程を合わせる |
+
+1. ルールを確かめる: `bash scripts/hbf_mcp/waf.sh`（表示だけ。何も作らない）
+2. 作る: `APPLY=1 bash scripts/hbf_mcp/waf.sh policy`、続けて `APPLY=1 bash scripts/hbf_mcp/waf.sh lb`（ここから課金が始まる）
+3. Firebase 向けの振り分けを確かめる: DNS を切り替える前に、`curl --resolve terass.house:443:<LB の IP> https://terass.house/` でトップページが出ること、`/ai/home-buying` が Cloud Run の応答になることを見る（証明書の発行前は `-k`）。Firebase 側が `Host: terass-house.web.app` で応答しない場合は、URL マップの `hostRewrite` に切り替える
+4. DNS: terass.house の A レコードを LB の IP に向ける（`gcloud compute addresses describe hbf-ip --global`）。証明書は DNS が向いてから発行される（〜1時間）
+5. 入口を LB だけにする: `INGRESS=internal-and-cloud-load-balancing TRUST_FORWARDED_HOST=0 HOSTS=terass.house bash scripts/hbf_mcp/deploy.sh`。LB は Host をそのまま渡すので `X-Forwarded-Host` を信じる必要がなくなる。最初は `DEBUG_FORWARDING=1` も付け、`X-Forwarded-For` の件数を見て `PROXY_HOPS` を合わせる（LB 経由では「利用者, LB」の2件の想定）
+6. 2週間ほど Cloud Armor のログ（`jsonPayload.enforcedSecurityPolicy`）で SQLi・XSS の誤検知を見て、問題がなければ `gcloud compute security-policies rules update 1040 --security-policy hbf-mcp-waf --no-preview`（1050 も同じ）
+
+戻すとき: DNS を Firebase Hosting に戻し、`deploy.sh` を既定値（`INGRESS=all`）で流し直す。LB と Cloud Armor の資源は消さない限り課金が続く。
+
 ## テスト
 
 ```bash
